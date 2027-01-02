@@ -2336,7 +2336,11 @@ expression support in the :mod:`re` module).
    .. doctest::
 
       >>> str.maketrans('ab', 'AB', 'c')
+      >>> mapping = str.maketrans('ab', 'AB', 'c')
+      >>> mapping
       {97: 65, 98: 66, 99: None}
+      >>> "a-b-c".translate(mapping)
+      'A-B-'
 
 
 .. method:: str.partition(sep, /)
