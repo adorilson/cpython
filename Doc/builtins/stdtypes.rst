@@ -2897,7 +2897,7 @@ expression support in the :mod:`re` module).
 
    .. versionchanged:: 3.15
 
-      *dict* can now be a :class:`frozendict`.
+      *dict* argument can now be a :class:`frozendict`.
 
 
 .. method:: str.partition(sep, /)
