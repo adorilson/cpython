@@ -1,6 +1,5 @@
 import math
 import random
-import platform
 import sys
 import unittest
 import warnings
@@ -104,12 +103,17 @@ class CAPIFloatTest(unittest.TestCase):
             def __float__(self):
                 raise RuntimeError
 
+        class IntSubclass(int):
+            def __float__(self):
+                return 4.25
+
         self.assertEqual(asdouble(4.25), 4.25)
         self.assertEqual(asdouble(-1.0), -1.0)
         self.assertEqual(asdouble(42), 42.0)
         self.assertEqual(asdouble(-1), -1.0)
         self.assertEqual(asdouble(2**1000), float(2**1000))
 
+        self.assertEqual(asdouble(IntSubclass(42)), 4.25)
         self.assertEqual(asdouble(FloatSubclass(4.25)), 4.25)
         self.assertEqual(asdouble(FloatSubclass2(4.25)), 4.25)
         self.assertEqual(asdouble(Index()), 99.)
@@ -215,8 +219,8 @@ class CAPIFloatTest(unittest.TestCase):
                     # PyFloat_Pack/Unpack*() API.  See also gh-130317 and
                     # e.g. https://developercommunity.visualstudio.com/t/155064
                     signaling = 0
-                    if platform.machine().startswith('parisc'):
-                        # HP PA RISC uses 0 for quiet, see:
+                    if _testcapi.nan_msb_is_signaling:
+                        # HP PA RISC and some MIPS CPUs use 0 for quiet, see:
                         # https://en.wikipedia.org/wiki/NaN#Encoding
                         signaling = 1
                 i = make_nan(size, sign, not signaling)
@@ -227,6 +231,8 @@ class CAPIFloatTest(unittest.TestCase):
                         value = unpack(data1, endian)
                         data2 = pack(size, value, endian)
                         self.assertTrue(math.isnan(value))
+                        self.assertEqual(math.copysign(1.0, value),
+                                         -1.0 if sign else 1.0)
                         self.assertEqual(data1, data2)
 
     @unittest.skipUnless(HAVE_IEEE_754, "requires IEEE 754")

@@ -15,16 +15,6 @@ cET_alias = import_fresh_module('xml.etree.cElementTree',
 
 @unittest.skipUnless(cET, 'requires _elementtree')
 class MiscTests(unittest.TestCase):
-    # Issue #8651.
-    @support.bigmemtest(size=support._2G + 100, memuse=1, dry_run=False)
-    def test_length_overflow(self, size):
-        data = b'x' * size
-        parser = cET.XMLParser()
-        try:
-            self.assertRaises(OverflowError, parser.feed, data)
-        finally:
-            data = None
-
     def test_del_attribute(self):
         element = cET.Element('tag')
 
@@ -57,8 +47,6 @@ class MiscTests(unittest.TestCase):
             del element.attrib
         self.assertEqual(element.attrib, {'A': 'B', 'C': 'D'})
 
-    @support.skip_wasi_stack_overflow()
-    @support.skip_emscripten_stack_overflow()
     def test_trashcan(self):
         # If this test fails, it will most likely die via segfault.
         e = root = cET.Element('root')
@@ -151,6 +139,33 @@ class MiscTests(unittest.TestCase):
         self.assertEqual(len(elem), 1)
         self.assertEqual(elem[0].tag, 'child')
 
+    def test_setstate_state_cleared_by_finalizer(self):
+        # gh-164704: __setstate__() used borrowed references to state values.
+        class Tag(str):
+            def __del__(self):
+                state.clear()
+
+        e = cET.Element('root')
+        e.tag = Tag('old')
+        state = {'tag': 'new', '_children': [cET.Element('child')],
+                 'attrib': {str(1): str(2)}, 'text': None, 'tail': None}
+        e.__setstate__(state)
+        self.assertEqual([c.tag for c in e], ['child'])
+        self.assertEqual(e.attrib, {'1': '2'})
+
+    def test_setstate_state_mutated_by_key_comparison(self):
+        # gh-164704: state can be mutated while it is being parsed.
+        class Key(str):
+            __hash__ = str.__hash__
+            def __eq__(self, other):
+                state.pop('tag', None)
+                return str.__eq__(self, other)
+
+        state = {'tag': str(12345) * 3, Key('_children'): []}
+        e = cET.Element('root')
+        e.__setstate__(state)
+        self.assertEqual(e.tag, '123451234512345')
+
     def test_iterparse_leaks(self):
         # Test reference leaks in TreeBuilder (issue #35502).
         # The test is written to be executed in the hunting reference leaks
@@ -170,6 +185,35 @@ class MiscTests(unittest.TestCase):
         parser.feed(XML)
         del parser
         support.gc_collect()
+
+    def test_iter_tag_reentrant_compare(self):
+        destroyed = []
+        compared = []
+
+        class Tag:
+            def __del__(self):
+                destroyed.append(True)
+
+            def __eq__(self, other):
+                child.tag = "replaced"
+                return NotImplemented
+
+            __hash__ = object.__hash__
+
+        class Sought:
+            def __eq__(self, other):
+                if isinstance(other, Tag):
+                    compared.append(not destroyed)
+                return NotImplemented
+
+            __hash__ = object.__hash__
+
+        root = cET.Element("root")
+        child = cET.SubElement(root, "x")
+        child.tag = Tag()
+        self.assertEqual(list(root.iter(Sought())), [])
+        self.assertEqual(compared, [True])
+        self.assertEqual(child.tag, "replaced")
 
     def test_dict_disappearing_during_get_item(self):
         # test fix for seg fault reported in issue 27946
@@ -194,8 +238,7 @@ class MiscTests(unittest.TestCase):
         )
         for tp in dataset:
             with self.subTest(tp=tp):
-                with self.assertRaisesRegex(TypeError, "immutable"):
-                    tp.foo = 1
+                support.check_immutable_type(self, tp)
 
     @support.cpython_only
     def test_disallow_instantiation(self):

@@ -42,6 +42,7 @@ IGNORE = {
     'test',
     'xxlimited',
     'xxlimited_35',
+    'xxlimited_3_13',
     'xxsubtype',
 }
 
@@ -120,6 +121,14 @@ def list_modules() -> set[str]:
         if package_name in IGNORE:
             names.discard(name)
 
+    # Extension submodules (e.g. math.integer) are not listed individually,
+    # but their parent package must be present.
+    for name in list(names):
+        if "." in name:
+            if name.partition(".")[0] not in names:
+                raise Exception(f"submodule without a known parent: {name}")
+            names.discard(name)
+
     # Sanity checks
     for name in names:
         if "." in name:
@@ -135,7 +144,7 @@ def write_modules(fp: TextIO, names: set[str]) -> None:
           file=fp)
     print("// List used to create sys.stdlib_module_names.", file=fp)
     print(file=fp)
-    print("static const char* _Py_stdlib_module_names[] = {", file=fp)
+    print("static const char * const _Py_stdlib_module_names[] = {", file=fp)
     for name in sorted(names):
         print(f'"{name}",', file=fp)
     print("};", file=fp)

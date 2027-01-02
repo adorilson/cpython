@@ -11,6 +11,7 @@ from ctypes import (CDLL, CFUNCTYPE, Structure,
                     c_long, c_ulong, c_longlong, c_ulonglong,
                     c_float, c_double)
 from ctypes import _pointer_type_cache, _pointer_type_cache_fallback
+from test import support
 from test.support import import_helper
 from weakref import WeakSet
 _ctypes_test = import_helper.import_module("_ctypes_test")
@@ -403,6 +404,33 @@ class PointersTestCase(unittest.TestCase):
         self.assertEqual(len(ws_typ), 0, ws_typ)
         self.assertEqual(len(ws_ptr), 0, ws_ptr)
 
+    def test_pointer_proto_missing_argtypes_error(self):
+        class BadType(ctypes._Pointer):
+            # _type_ is intentionally missing
+            pass
+
+        func = ctypes.pythonapi.Py_GetVersion
+        with support.swap_attr(func, 'argtypes', (BadType,)):
+            with self.assertRaises(ctypes.ArgumentError):
+                func(object())
+
+    def test_incomplete_pointer_subscript(self):
+        class BadType(ctypes._Pointer):
+            pass
+
+        buf = bytearray(8)
+        buf[0] = 1
+        obj = BadType.from_buffer(buf)
+        with self.assertRaisesRegex(TypeError, "has no _type_"):
+            obj[0:1]
+        with self.assertRaisesRegex(TypeError, "has no _type_"):
+            obj[0]
+        with self.assertRaisesRegex(TypeError, "has no _type_"):
+            obj[0] = 0
+        with self.assertRaisesRegex(TypeError, "has no _type_"):
+            obj.contents
+        with self.assertRaisesRegex(TypeError, "has no _type_"):
+            obj.contents = 5
 
 class PointerTypeCacheTestCase(unittest.TestCase):
     # dummy tests to check warnings and base behavior

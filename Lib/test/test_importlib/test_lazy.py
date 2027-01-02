@@ -8,11 +8,9 @@ import types
 import unittest
 
 from test.support import threading_helper
+from test.support.isolation import runInSubprocess
 from test.test_importlib import util as test_util
 
-# Make sure sys.modules[util] is in sync with the import.
-# That is needed as other tests may reload util.
-sys.modules['importlib.util'] = util
 
 class CollectInit:
 
@@ -195,7 +193,7 @@ class LazyLoaderTests(unittest.TestCase):
             sys.modules['json'] = module
             loader.exec_module(module)
 
-            # Trigger load with attribute lookup, ensure expected behavior.
+            # Trigger load with attribute lookup, ensure expected behavior
             test_load = module.loads('{}')
             self.assertEqual(test_load, {})
 
@@ -227,25 +225,31 @@ sys.modules[__name__].__class__ = ImmutableModule
         with self.assertRaises(AttributeError):
             del module.CONSTANT
 
-    def test_reload(self):
-        # Reloading a lazy module that hasn't been materialized is a no-op.
-        module = self.new_module()
-        sys.modules[TestingImporter.module_name] = module
+    @runInSubprocess()
+    def test_lazy_finder_wrapping_threading(self):
+        # gh-127116: LazyLoader.exec_module() must not import threading,
+        # which could be lazily loaded by the same finder.
+        class LazyFinder:
+            @classmethod
+            def find_spec(cls, name, path=None, target=None):
+                for finder in sys.meta_path:
+                    if finder is not cls:
+                        spec = finder.find_spec(name, path, target)
+                        if spec is not None:
+                            break
+                else:
+                    return None
+                if spec.loader is not None:
+                    spec.loader = util.LazyLoader(spec.loader)
+                return spec
 
-        # Change the source code to add a new attribute.
-        TestingImporter.source_code = 'attr = 42\nnew_attr = 123\n__name__ = {!r}'.format(TestingImporter.mutated_name)
-        self.assertIsInstance(module, util._LazyModule)
-
-        # Reload the module (should be a no-op since not materialized).
-        reloaded = importlib.reload(module)
-        self.assertIs(reloaded, module)
-        self.assertIsInstance(module, util._LazyModule)
-
-        # Access the new attribute (should trigger materialization, and new_attr should exist).
-        self.assertEqual(module.attr, 42)
-        self.assertNotIsInstance(module, util._LazyModule)
-        self.assertTrue(hasattr(module, 'new_attr'))
-        self.assertEqual(module.new_attr, 123)
+        sys.modules.pop('threading', None)
+        sys.meta_path.insert(0, LazyFinder)
+        try:
+            import threading
+        finally:
+            sys.meta_path.remove(LazyFinder)
+        self.assertIsNotNone(threading.RLock)
 
 
 if __name__ == '__main__':
