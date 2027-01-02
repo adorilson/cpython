@@ -2320,8 +2320,11 @@ expression support in the :mod:`re` module).
 
    .. doctest::
 
-      >>> str.maketrans({'a': 'A', 'b': 'Boo', 'c': None})
+      >>> mapping = str.maketrans({'a': 'A', 'b': 'Boo', 'c': None})
+      >>> mapping
       {97: 'A', 98: 'Boo', 99: None}
+      >>> "a-b-c".translate(mapping)
+      'A-Boo-'
 
    If there are two arguments, they must be strings of equal length, and in the
    resulting dictionary, each character in *from* will be mapped to the character at
